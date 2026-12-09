@@ -30,7 +30,9 @@ const server = http.createServer((req, res) => {
 
 const dom = new JSDOM(fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8'), {
   // 明確帶 ?demo：config.js 已指向正式後端，不加的話會去打真的 API
-  url: 'http://localhost:' + server.address().port + '/?demo',
+  // 把 demo 的「今天」釘在學期中（09-02），測試才不會隨真實日期漂走：
+  // 否則學期過完後每一堂都變過去式，報名鈕與缺人清單全部消失。
+  url: 'http://localhost:' + server.address().port + '/?demo&today=2026-09-02',
   runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
 });
 const { window } = dom;
@@ -125,7 +127,8 @@ window.prompt = () => promptAnswer;
   click($$('.banner').find(b => b.textContent.includes('徵求代班')).querySelector('button[data-act="claimSub"]'));
   await wait(60);
   t('第 4 堂的吳雅婷換成蔡佩珊', () => {
-    const names = [...card(4).querySelectorAll('.slot')].map(s => s.textContent.trim());
+    // 只讀名字那一格 span，不含 ⭐（多扛標記）等裝飾
+    const names = [...card(4).querySelectorAll('.slot')].map(s => (s.querySelector('span') || s).textContent.trim());
     ok(names.includes('蔡佩珊'), JSON.stringify(names));
     ok(!names.some(n => n.includes('吳雅婷')), JSON.stringify(names));
   });
@@ -172,6 +175,25 @@ window.prompt = () => promptAnswer;
     const names = $$('.name').map(e => e.textContent.trim());
     ok(names.length > 0, '未達標名單不該是空的');
     ok(!names.some(n => n.startsWith('王小明')), '王小明已 3 次不該出現');
+  });
+  t('感謝榜凸顯多扛的同學', () => {
+    const heroes = $$('.heroname').map(e => e.textContent.trim());
+    ok(heroes.length > 0, '感謝榜不該是空的（demo 有多人做滿 3 次）');
+    ok(heroes.every(h => /多扛 \d+ 次/.test(h)), JSON.stringify(heroes));
+    // 王小明 demo 固定 3 次（多扛 1 次），不被測試中的任何操作更動
+    ok(heroes.some(h => h.startsWith('王小明') && /多扛 1 次/.test(h)), JSON.stringify(heroes));
+  });
+  t('感謝榜與未達標是不同清單', () => {
+    // .heroname 不該被 .name 選到，否則王小明會污染未達標清單
+    ok($$('.name').every(e => !e.className.includes('heroname')), '兩者 class 不該重疊');
+  });
+  t('多扛者在週卡片上有星星', () => {
+    ok($$('.slot .star').length > 0, '應至少有一顆星星');
+    ok(card(1).querySelector('.star'), '第 1 堂有王小明（3 次），應有星星');
+  });
+  t('不再用「全班都已達標」當慶祝語', () => {
+    // 人人到最低 ≠ 名額排滿（名額比人數多），這句舊文案會在還缺人時慶祝收工
+    ok(!$('.stat').textContent.includes('全班都已達標'), '誤導性的慶祝語應已移除');
   });
 
   console.log(`\n=== ${pass} 通過 / ${fail} 失敗 ===`);

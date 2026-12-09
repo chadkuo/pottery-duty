@@ -45,7 +45,12 @@ window.DUTY_DEMO = function () {
     var p = dateStr.split('-');
     return '日一二三四五六'[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()];
   }
-  function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date()); }
+  // 預設是真實的今天；測試可用 ?today=YYYY-MM-DD 把時鐘釘住，
+  // 否則學期過完後，demo 的每一堂課都變成過去式，畫面與測試都會跟著漂走。
+  function today() {
+    var m = /[?&]today=(\d{4}-\d{2}-\d{2})/.exec(location.search);
+    return m ? m[1] : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  }
   function mdText(d) { var p = d.split('-'); return +p[1] + '/' + +p[2]; }
 
   // 依設定產生排班表，與後端 generateSchedule_ 同樣的規則

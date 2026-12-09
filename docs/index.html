@@ -14,6 +14,7 @@
   --line:#e6ded5; --brand:#8a6544; --brand-ink:#ffffff;
   --ok:#2e7d5b; --ok-bg:#e6f4ed;
   --warn:#a8631a; --warn-bg:#fdf1e2; --warn-line:#e8c99a;
+  --gold:#8a6a12; --gold-bg:#f8eecb;
   --me:#3f6ea8; --me-bg:#e8f0fa; --off:#efe9e2;
   --shadow:0 1px 2px rgba(44,37,33,.06),0 4px 14px rgba(44,37,33,.05);
   --radius:14px;
@@ -24,6 +25,7 @@
     --line:#332c24; --brand:#c79a6c; --brand-ink:#1d1712;
     --ok:#6fc79b; --ok-bg:#16281f;
     --warn:#e0a763; --warn-bg:#2f2314; --warn-line:#6b4d29;
+    --gold:#e8c972; --gold-bg:#2e2712;
     --me:#8fb6e8; --me-bg:#182231; --off:#2a241d;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
   }
@@ -59,6 +61,7 @@ select{
 .pill{display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600}
 .pill.ok{background:var(--ok-bg); color:var(--ok)}
 .pill.warn{background:var(--warn-bg); color:var(--warn)}
+.pill.hero{background:var(--gold-bg); color:var(--gold)}
 
 /* 橫幅 */
 .banner{
@@ -101,6 +104,7 @@ select{
 .slot.self{background:var(--me-bg); border-color:var(--me); color:var(--me); font-weight:600}
 .slot.pending{background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn)}
 .slot .note{font-size:11px; font-weight:400; opacity:.9; margin-top:2px}
+.slot .star{font-size:11px; margin-left:3px}
 .slot.empty{border-style:dashed; color:var(--muted); font-size:14px}
 button.slot{font-family:inherit; cursor:pointer}
 button.slot:active{background:var(--me-bg)}
@@ -122,6 +126,7 @@ button.slot:active{background:var(--me-bg)}
 .stat h2{margin:0 0 8px; font-size:14px}
 .names{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px}
 .name{font-size:13px; padding:3px 10px; border-radius:999px; background:var(--warn-bg); color:var(--warn)}
+.heroname{font-size:13px; padding:3px 10px; border-radius:999px; background:var(--gold-bg); color:var(--gold); font-weight:600}
 .bar{height:6px; border-radius:3px; background:var(--off); overflow:hidden; margin:8px 0 4px}
 .bar>i{display:block; height:100%; background:var(--brand)}
 .hint{font-size:13px; color:var(--muted)}
@@ -267,12 +272,30 @@ footer{margin-top:28px; text-align:center; color:var(--muted); font-size:12px}
       return w.needsDuty && w.slots.indexOf(n) >= 0;
     }).map(function (w) { return md(w.date); });
 
-    var pill = c >= need
-      ? '<span class="pill ok">已達標 ' + c + '/' + need + '</span>'
-      : '<span class="pill warn">還差 ' + (need - c) + ' 次</span>';
+    // 「最低 N 次」是地板，不是終點線 —— 名額比人數還多，一定要有人多扛。
+    // 所以達標後若還有空名額，就把綠燈換成邀請，而不是一句「你做完了」。
+    var pill;
+    if (c < need) {
+      pill = '<span class="pill warn">還差 ' + (need - c) + ' 次</span>';
+    } else if (c > need) {
+      pill = '<span class="pill hero">⭐ 多扛了 ' + (c - need) + ' 次，感謝你！</span>';
+    } else if (futureEmptySlots() > 0) {
+      pill = '<span class="pill ok">已達標 ' + c + '/' + need + '</span>' +
+             '<span class="pill warn" style="margin-left:6px">還有 ' + futureEmptySlots() + ' 個名額缺人，再幫一次？</span>';
+    } else {
+      pill = '<span class="pill ok">已達標 ' + c + '/' + need + '</span>';
+    }
 
     $mine.innerHTML = '<b>' + esc(n) + '</b> ' + pill +
       (mineWeeks.length ? '　我的日期：' + mineWeeks.join('、') : '　尚未排任何日期');
+  }
+
+  /** 未來還有幾個值日生名額沒人（過去的不算，補不了了）。 */
+  function futureEmptySlots() {
+    return state.weeks.reduce(function (a, w) {
+      if (!w.needsDuty || w.date < state.today) return a;
+      return a + Math.max(0, state.perWeek - w.slots.filter(Boolean).length);
+    }, 0);
   }
 
   // ── 主畫面 ──────────────────────────────
@@ -380,7 +403,9 @@ footer{margin-top:28px; text-align:center; color:var(--muted); font-size:12px}
       var c = ['slot'];
       if (w.subs.indexOf(n) >= 0) c.push('pending');
       else if (me && n === me) c.push('self');
-      return '<div class="' + c.join(' ') + '"><span>' + esc(n) + '</span>' +
+      var star = (state.counts[n] || 0) > state.minPerPerson
+        ? '<span class="star" title="多扛值日生，感謝！">⭐</span>' : '';
+      return '<div class="' + c.join(' ') + '"><span>' + esc(n) + '</span>' + star +
         (w.subs.indexOf(n) >= 0 ? '<span class="note">徵求代班中</span>' : '') + '</div>';
     }).join('');
 
@@ -424,7 +449,11 @@ footer{margin-top:28px; text-align:center; color:var(--muted); font-size:12px}
       return a + (w.needsDuty ? w.slots.filter(Boolean).length : 0);
     }, 0);
     var pct = totalSlots ? Math.round(usedSlots / totalSlots * 100) : 0;
+    var emptyLeft = totalSlots - usedSlots;
     var under = state.roster.filter(function (n) { return (state.counts[n] || 0) < state.minPerPerson; });
+    // 多扛的人：做超過最低次數的，排在最前（多扛最多的在最上面）
+    var heroes = state.roster.filter(function (n) { return (state.counts[n] || 0) > state.minPerPerson; })
+      .sort(function (a, b) { return (state.counts[b] || 0) - (state.counts[a] || 0); });
 
     var h = ['<div class="sec">排班進度</div><div class="stat">'];
     h.push('<h2>已排 ' + usedSlots + ' / ' + totalSlots + ' 個名額（' + pct + '%）</h2>');
@@ -432,13 +461,31 @@ footer{margin-top:28px; text-align:center; color:var(--muted); font-size:12px}
     h.push('<div class="hint">未來還有 ' + short.length + ' 堂缺人' +
            (short.length ? '：' + short.map(function (w) { return md(w.date); }).join('、') : '') + '</div>');
 
+    // 感謝榜：只講正面，凸顯願意多扛的同學。名額比人數多，這幾位是全班排得成的原因。
+    if (heroes.length) {
+      h.push('<h2 style="margin-top:14px">⭐ 特別感謝多扛的同學</h2>');
+      h.push('<div class="names">' + heroes.map(function (n) {
+        return '<span class="heroname">' + esc(n) + '　多扛 ' + ((state.counts[n] || 0) - state.minPerPerson) + ' 次</span>';
+      }).join('') + '</div>');
+    }
+
     if (under.length) {
       h.push('<h2 style="margin-top:14px">還沒排滿 ' + state.minPerPerson + ' 次（' + under.length + ' 位）</h2>');
       h.push('<div class="names">' + under.map(function (n) {
         return '<span class="name">' + esc(n) + ' ' + (state.counts[n] || 0) + '</span>';
       }).join('') + '</div>');
-    } else if (state.roster.length) {
-      h.push('<h2 style="margin-top:14px">全班都已達標 🎉</h2>');
+    }
+
+    // 收尾只在「沒有人還缺次數」時出現，避免跟上面的缺人清單重複。
+    // 關鍵：人人到最低不代表排滿 —— 名額比人數多，可能全員達標卻還有空位。
+    // 舊版那一刻會顯示「全班都已達標 🎉」，等於在還缺人時慶祝收工。
+    if (!under.length && state.roster.length) {
+      if (emptyLeft <= 0) {
+        h.push('<div class="hint" style="margin-top:12px; color:var(--ok); font-weight:600">名額全數排滿，謝謝大家 🎉</div>');
+      } else {
+        h.push('<div class="hint" style="margin-top:12px">每位同學都做滿 ' + state.minPerPerson +
+               ' 次了，但還有 ' + emptyLeft + ' 個名額沒人 —— 願意多扛一次的話，就差你了 🙏</div>');
+      }
     }
     return h.join('') + '</div>';
   }
